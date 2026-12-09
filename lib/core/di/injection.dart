@@ -3,6 +3,7 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../auth/google_auth_service.dart';
 import '../network/dio_client.dart';
+import '../notifications/push_notification_service.dart';
 import '../storage/storage_service.dart';
 import '../../features/applications/repositories/application_repository.dart';
 import '../../features/auth/bloc/auth_bloc.dart';
@@ -53,6 +54,12 @@ Future<void> initDependencies() async {
   );
   getIt.registerLazySingleton<MobileRepository>(
     () => MobileRepository(getIt<DioClient>()),
+  );
+  getIt.registerLazySingleton<PushNotificationService>(
+    () => PushNotificationService(
+      getIt<StorageService>(),
+      getIt<MobileRepository>(),
+    ),
   );
 
   // Blocs

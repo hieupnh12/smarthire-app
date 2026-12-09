@@ -7,6 +7,7 @@ import '../../applications/repositories/application_repository.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../auth/views/widgets/unauthenticated_prompt_view.dart';
+import '../../shell/views/main_shell_screen.dart';
 
 enum AssessmentItemType { technicalTest, aiInterview }
 
@@ -51,7 +52,8 @@ class CandidateAssessmentListScreen extends StatefulWidget {
   State<CandidateAssessmentListScreen> createState() => _CandidateAssessmentListScreenState();
 }
 
-class _CandidateAssessmentListScreenState extends State<CandidateAssessmentListScreen> {
+class _CandidateAssessmentListScreenState
+    extends State<CandidateAssessmentListScreen> with WidgetsBindingObserver {
   bool _isLoading = false;
   String? _errorMessage;
   List<CompletedAssessmentItem> _items = const [];
@@ -60,17 +62,52 @@ class _CandidateAssessmentListScreenState extends State<CandidateAssessmentListS
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    MainShellScreen.tabSelectionNotifier.addListener(_onTabSelected);
     final authState = context.read<AuthBloc>().state;
     if (authState is Authenticated) {
       _loadCompletedAssessments();
     }
   }
 
-  Future<void> _loadCompletedAssessments() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  @override
+  void dispose() {
+    MainShellScreen.tabSelectionNotifier.removeListener(_onTabSelected);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadCompletedAssessments(silent: _items.isNotEmpty);
+    }
+  }
+
+  void _onTabSelected() {
+    if (MainShellScreen.tabSelectionNotifier.value.index == 2) {
+      _loadCompletedAssessments(silent: _items.isNotEmpty);
+    }
+  }
+
+  Future<void> _loadCompletedAssessments({bool silent = false}) async {
+    final authState = context.read<AuthBloc>().state;
+    if (authState is! Authenticated) {
+      if (!mounted) return;
+      setState(() {
+        _items = const [];
+        _isLoading = false;
+        _errorMessage = null;
+      });
+      return;
+    }
+
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     try {
       final appRepo = getIt<ApplicationRepository>();
@@ -138,10 +175,12 @@ class _CandidateAssessmentListScreenState extends State<CandidateAssessmentListS
         setState(() {
           _items = gathered;
           _isLoading = false;
+          _errorMessage = null;
         });
       }
     } catch (e) {
       if (mounted) {
+        if (silent && _items.isNotEmpty) return;
         setState(() {
           _errorMessage = e.toString().replaceAll('Exception: ', '');
           _isLoading = false;
@@ -533,6 +572,19 @@ class _CandidateAssessmentListScreenState extends State<CandidateAssessmentListS
     final theme = Theme.of(context);
     final authState = context.watch<AuthBloc>().state;
 
+    return BlocListener<AuthBloc, AuthState>(
+      listener: (context, state) {
+        _loadCompletedAssessments();
+      },
+      child: _buildScaffold(context, theme, authState),
+    );
+  }
+
+  Widget _buildScaffold(
+    BuildContext context,
+    ThemeData theme,
+    AuthState authState,
+  ) {
     if (authState is! Authenticated) {
       return Scaffold(
         appBar: AppBar(
@@ -641,16 +693,6 @@ class _CandidateAssessmentListScreenState extends State<CandidateAssessmentListS
                                     fontSize: 16,
                                     fontWeight: FontWeight.w700,
                                     color: Color(0xFF334155),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                const Text(
-                                  'Khi bạn hoàn thành các bài đánh giá kỹ năng hoặc phỏng vấn AI theo yêu cầu của nhà tuyển dụng, kết quả điểm số sẽ hiển thị tại đây.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    height: 1.45,
-                                    color: Color(0xFF64748B),
                                   ),
                                 ),
                                 const SizedBox(height: 24),

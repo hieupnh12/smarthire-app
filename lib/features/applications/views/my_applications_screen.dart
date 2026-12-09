@@ -6,6 +6,7 @@ import '../../../core/di/injection.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_state.dart';
 import '../../auth/views/widgets/unauthenticated_prompt_view.dart';
+import '../../shell/views/main_shell_screen.dart';
 import '../models/application_model.dart';
 import '../repositories/application_repository.dart';
 import '../utils/application_labels.dart';
@@ -17,7 +18,8 @@ class MyApplicationsScreen extends StatefulWidget {
   State<MyApplicationsScreen> createState() => _MyApplicationsScreenState();
 }
 
-class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
+class _MyApplicationsScreenState extends State<MyApplicationsScreen>
+    with WidgetsBindingObserver {
   List<ApplicationModel> _applications = [];
   bool _isLoading = true;
   String? _errorMessage;
@@ -26,24 +28,49 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    MainShellScreen.tabSelectionNotifier.addListener(_onTabSelected);
     _fetchApplications();
   }
 
-  Future<void> _fetchApplications() async {
+  @override
+  void dispose() {
+    MainShellScreen.tabSelectionNotifier.removeListener(_onTabSelected);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _fetchApplications(silent: _applications.isNotEmpty);
+    }
+  }
+
+  void _onTabSelected() {
+    if (MainShellScreen.tabSelectionNotifier.value.index == 1) {
+      _fetchApplications(silent: _applications.isNotEmpty);
+    }
+  }
+
+  Future<void> _fetchApplications({bool silent = false}) async {
     final authState = context.read<AuthBloc>().state;
     if (authState is! Authenticated) {
       if (!mounted) return;
       setState(() {
+        _applications = [];
         _isLoading = false;
         _errorMessage = null;
       });
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+    if (!silent) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     try {
       final items = await getIt<ApplicationRepository>().getMyApplications();
@@ -51,9 +78,11 @@ class _MyApplicationsScreenState extends State<MyApplicationsScreen> {
       setState(() {
         _applications = items;
         _isLoading = false;
+        _errorMessage = null;
       });
     } catch (e) {
       if (!mounted) return;
+      if (silent && _applications.isNotEmpty) return;
       setState(() {
         _errorMessage = e.toString().replaceAll('Exception: ', '');
         _isLoading = false;

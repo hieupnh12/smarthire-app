@@ -4,6 +4,11 @@ import 'package:go_router/go_router.dart';
 class MainShellScreen extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
 
+  /// Phát sự kiện mỗi khi người dùng chọn tab (index, tick) để các màn hình
+  /// bên trong IndexedStack tự động làm mới dữ liệu khi được mở lại.
+  static final ValueNotifier<({int index, int tick})> tabSelectionNotifier =
+      ValueNotifier<({int index, int tick})>((index: 0, tick: 0));
+
   const MainShellScreen({
     super.key,
     required this.navigationShell,
@@ -13,6 +18,10 @@ class MainShellScreen extends StatelessWidget {
     navigationShell.goBranch(
       index,
       initialLocation: index == navigationShell.currentIndex,
+    );
+    tabSelectionNotifier.value = (
+      index: index,
+      tick: tabSelectionNotifier.value.tick + 1,
     );
   }
 

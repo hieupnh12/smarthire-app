@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import '../../../core/di/injection.dart';
+import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/storage/storage_service.dart';
 import '../../interviews/models/human_interview_model.dart';
 import '../../interviews/repositories/interview_repository.dart';
@@ -114,6 +115,13 @@ class _ApplicationDetailScreenState extends State<ApplicationDetailScreen> {
         detail.id,
         reason: reason,
       );
+      if (getIt.isRegistered<PushNotificationService>()) {
+        await getIt<PushNotificationService>().showLocalNotification(
+          title: 'Đã rút hồ sơ ứng tuyển',
+          body: 'Bạn đã rút CV khỏi vị trí "${detail.jobTitle}".',
+          data: {'path': '/applications/${detail.id}'},
+        );
+      }
       if (!mounted) return;
       setState(() => _withdrawing = false);
       ScaffoldMessenger.of(context).showSnackBar(

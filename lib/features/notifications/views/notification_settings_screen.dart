@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/di/injection.dart';
+import '../../../core/notifications/push_notification_service.dart';
 import '../../../core/storage/storage_service.dart';
 import '../../auth/bloc/auth_bloc.dart';
 import '../../auth/bloc/auth_state.dart';
@@ -117,6 +118,11 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
       _isPushEnabled = value;
     });
     await getIt<StorageService>().setPushNotificationsEnabled(value);
+    if (value) {
+      final pushService = getIt<PushNotificationService>();
+      await pushService.requestSystemPermission();
+      await pushService.syncDeviceToken(force: true);
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     ScaffoldMessenger.of(context).showSnackBar(
@@ -127,6 +133,46 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
               : 'Đã tắt nhận thông báo đẩy trên điện thoại',
         ),
         duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _testLocalNotification() async {
+    final pushService = getIt<PushNotificationService>();
+    await pushService.requestSystemPermission();
+    final enabled = await pushService.areAndroidNotificationsEnabled();
+    if (!mounted) return;
+
+    if (enabled == false) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Bạn chưa cấp quyền Thông báo cho SmarthireAI trong Cài đặt điện thoại.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+      return;
+    }
+
+    await pushService.showLocalNotification(
+      title: 'SmarthireAI',
+      body: 'Thông báo nổi và chuông báo đang hoạt động bình thường!',
+      data: const {'path': '/profile/notifications?tab=inbox'},
+    );
+
+    if (!mounted) return;
+    final syncErr = pushService.lastSyncError;
+    final fcmStatus = !pushService.isFirebaseAvailable
+        ? 'Firebase chưa khởi tạo'
+        : (pushService.currentToken == null
+            ? 'Chưa lấy được FCM token'
+            : (syncErr != null
+                ? 'Lỗi đồng bộ token: $syncErr'
+                : 'FCM đã kết nối'));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Đã gửi thông báo thử ($fcmStatus)'),
       ),
     );
   }
@@ -403,6 +449,31 @@ class _NotificationSettingsScreenState extends State<NotificationSettingsScreen>
                     ),
                     title: const Text('Âm thanh và rung', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
                     subtitle: const Text('Rung và chuông báo khi có thông báo tuyển dụng', style: TextStyle(fontSize: 12)),
+                  ),
+                  Divider(height: 1, indent: 64, color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4)),
+                  ListTile(
+                    onTap: _testLocalNotification,
+                    leading: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.notifications_active_outlined,
+                        color: theme.colorScheme.primary,
+                        size: 22,
+                      ),
+                    ),
+                    title: const Text(
+                      'Thử thông báo trên máy',
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    ),
+                    subtitle: const Text(
+                      'Kiểm tra quyền thông báo, chuông báo và kết nối FCM',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
                   ),
                 ],
               ],

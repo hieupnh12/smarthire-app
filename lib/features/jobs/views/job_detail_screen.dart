@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/di/injection.dart';
 import '../../../core/storage/storage_service.dart';
+import '../../applications/models/application_model.dart';
+import '../../applications/repositories/application_repository.dart';
+import '../../applications/utils/application_labels.dart';
+import '../../auth/bloc/auth_bloc.dart';
+import '../../auth/bloc/auth_state.dart';
 import '../models/job_model.dart';
 import '../repositories/job_repository.dart';
 
@@ -20,16 +27,72 @@ class JobDetailScreen extends StatefulWidget {
   State<JobDetailScreen> createState() => _JobDetailScreenState();
 }
 
-class _JobDetailScreenState extends State<JobDetailScreen> {
+class _JobDetailScreenState extends State<JobDetailScreen>
+    with WidgetsBindingObserver {
   late JobModel? _job = widget.initialJob;
   bool _isLoading = false;
   String? _errorMessage;
+  ApplicationModel? _existingApplication;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (_job == null) {
       _loadJobDetail();
+    }
+    _loadExistingApplication();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _loadExistingApplication();
+    }
+  }
+
+  Future<void> _loadExistingApplication() async {
+    if (!mounted) return;
+    AuthState? authState;
+    try {
+      authState = context.read<AuthBloc>().state;
+    } catch (_) {
+      return;
+    }
+    if (authState is! Authenticated) {
+      if (_existingApplication != null && mounted) {
+        setState(() => _existingApplication = null);
+      }
+      return;
+    }
+    if (!getIt.isRegistered<ApplicationRepository>()) return;
+
+    try {
+      final apps = await getIt<ApplicationRepository>().getMyApplications();
+      if (!mounted) return;
+      final activeMatch = apps.where(
+        (app) =>
+            app.jobId == widget.jobId &&
+            app.status.toUpperCase() != 'WITHDRAWN',
+      );
+      setState(() {
+        _existingApplication = activeMatch.isNotEmpty ? activeMatch.first : null;
+      });
+    } catch (_) {
+      // Bỏ qua lỗi phụ để không cản trở hiển thị chi tiết công việc
+    }
+  }
+
+  Future<void> _openApplicationInProfile(ApplicationModel app) async {
+    await context.push('/applications/${app.id}', extra: app);
+    if (mounted) {
+      await _loadExistingApplication();
     }
   }
 
@@ -134,19 +197,20 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
           ),
         ),
         child: SafeArea(
-          child: job.acceptingApplications
+          child: _existingApplication != null
               ? SizedBox(
                   width: double.infinity,
                   height: 48,
                   child: ElevatedButton.icon(
-                    onPressed: _openCareerWebsite,
-                    icon: const Icon(Icons.open_in_browser_rounded, size: 20),
+                    onPressed: () =>
+                        _openApplicationInProfile(_existingApplication!),
+                    icon: const Icon(Icons.assignment_turned_in_rounded, size: 20),
                     label: const Text(
-                      'Ứng Tuyển Ngay Trên Website',
+                      'Xem Trong Hồ Sơ',
                       style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                     ),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF1E60EC),
+                      backgroundColor: const Color(0xFF059669),
                       foregroundColor: Colors.white,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -155,30 +219,51 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                     ),
                   ),
                 )
-              : Container(
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.lock_clock_rounded, size: 18, color: Color(0xFF64748B)),
-                      SizedBox(width: 8),
-                      Text(
-                        'Vị trí này đã dừng nhận hồ sơ',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF64748B),
+              : job.acceptingApplications
+                  ? SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        onPressed: _openCareerWebsite,
+                        icon: const Icon(Icons.open_in_browser_rounded, size: 20),
+                        label: const Text(
+                          'Ứng Tuyển Ngay Trên Website',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E60EC),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    )
+                  : Container(
+                      height: 48,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.lock_clock_rounded, size: 18, color: Color(0xFF64748B)),
+                          SizedBox(width: 8),
+                          Text(
+                            'Vị trí này đã dừng nhận hồ sơ',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF64748B),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
         ),
       ),
       body: SingleChildScrollView(
@@ -186,6 +271,8 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (_existingApplication != null)
+              _buildAppliedBanner(_existingApplication!, theme),
             // Hero Card với Header đầy đủ chiều rộng
             Container(
               width: double.infinity,
@@ -495,6 +582,114 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
               fontWeight: FontWeight.w700,
               color: Color(0xFF0F172A),
               height: 1.3,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAppliedBanner(ApplicationModel app, ThemeData theme) {
+    final statusColor = ApplicationLabels.statusColor(app.status, theme);
+    final statusLabel = ApplicationLabels.statusLabel(app.status);
+    final appliedDate = app.createdAt != null
+        ? DateFormat('dd/MM/yyyy').format(app.createdAt!.toLocal())
+        : null;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFECFDF5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFA7F3D0)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFD1FAE5),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.check_circle_rounded,
+              color: Color(0xFF059669),
+              size: 22,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Bạn đã nộp CV cho vị trí này',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF065F46),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
+                        ),
+                      ),
+                    ),
+                    if (appliedDate != null)
+                      Text(
+                        'Ngày nộp: $appliedDate',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF047857),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: () => _openApplicationInProfile(app),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFF047857),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Xem hồ sơ',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 18),
+              ],
             ),
           ),
         ],

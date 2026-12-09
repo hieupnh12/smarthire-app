@@ -1,13 +1,17 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'core/di/injection.dart';
 import 'core/network/dio_client.dart';
+import 'core/notifications/push_notification_service.dart';
 import 'core/routes/app_router.dart';
 import 'core/storage/storage_service.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/bloc/auth_bloc.dart';
 import 'features/auth/bloc/auth_event.dart';
+import 'features/auth/bloc/auth_state.dart';
 import 'features/jobs/bloc/job_bloc.dart';
 import 'features/tenant/bloc/tenant_bloc.dart';
 import 'features/tenant/bloc/tenant_event.dart';
@@ -15,6 +19,15 @@ import 'features/tenant/bloc/tenant_state.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  try {
+    if (Firebase.apps.isEmpty) {
+      await Firebase.initializeApp();
+    }
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+  } catch (e) {
+    debugPrint('Firebase early init skipped: $e');
+  }
 
   // Khởi tạo các dịch vụ nền tảng (Storage, Network, Repositories)
   await initDependencies();
@@ -33,6 +46,7 @@ class _SmartHireAppState extends State<SmartHireApp> {
   late final GoRouter _router;
   late final AuthBloc _authBloc;
   late final DioClient _dioClient;
+  late final PushNotificationService _pushService;
 
   @override
   void initState() {
@@ -41,11 +55,20 @@ class _SmartHireAppState extends State<SmartHireApp> {
     _router = createAppRouter(storageService);
     _authBloc = getIt<AuthBloc>()..add(CheckAuthStatusEvent());
     _dioClient = getIt<DioClient>();
+    _pushService = getIt<PushNotificationService>();
     _dioClient.onSessionExpired = () {
       if (!_authBloc.isClosed) {
         _authBloc.add(SessionExpiredEvent());
       }
     };
+    _initPushNotifications();
+  }
+
+  Future<void> _initPushNotifications() async {
+    await _pushService.initialize(router: _router);
+    if (_authBloc.state is Authenticated) {
+      await _pushService.syncDeviceToken();
+    }
   }
 
   @override
@@ -67,7 +90,27 @@ class _SmartHireAppState extends State<SmartHireApp> {
           create: (_) => getIt<JobBloc>(),
         ),
       ],
-      child: BlocBuilder<TenantBloc, TenantState>(
+      child: MultiBlocListener(
+        listeners: [
+          BlocListener<AuthBloc, AuthState>(
+            listener: (context, authState) {
+              if (authState is Authenticated) {
+                _pushService.syncDeviceToken();
+              } else if (authState is Unauthenticated) {
+                _pushService.clearSyncedToken();
+              }
+            },
+          ),
+          BlocListener<TenantBloc, TenantState>(
+            listener: (context, tenantState) {
+              if (tenantState is TenantSelected &&
+                  _authBloc.state is Authenticated) {
+                _pushService.syncDeviceToken(force: true);
+              }
+            },
+          ),
+        ],
+        child: BlocBuilder<TenantBloc, TenantState>(
         builder: (context, tenantState) {
           // Dynamic theme theo màu thương hiệu của công ty (nếu có cấu hình)
           Color? brandColor;
@@ -82,6 +125,7 @@ class _SmartHireAppState extends State<SmartHireApp> {
             routerConfig: _router,
           );
         },
+        ),
       ),
     );
   }
